@@ -479,10 +479,10 @@ function fallbackCopy(text, cb) {
 // ═══════════ Fetch data ═══════════
 async function fetchIconsStreamed() {
   showSkeletonGrid(FIRST_BATCH);
-  const myWorker = new Worker('/w.min.js');
+  const myWorker = new Worker('w.min.js');
 
   try {
-    const response = await fetch("/data.msgpack.gz");
+    const response = await fetch("data.msgpack.gz");
     if (!response.ok) throw new Error("Fetch failed: " + response.status);
     const buffer = await response.arrayBuffer();
     myWorker.postMessage(buffer, [buffer]);
