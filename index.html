@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Free Fire Items Library — Craftland Edition</title>
+
+  <meta name="author" content="LAG FF">
+  <meta name="description" content="Free Fire Items Library — Craftland Edition. Search items by name or description to retrieve ID, icon and details.">
+  <meta name="keywords" content="free fire, craftland, items library, ff items, lag ff, item id">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#0a0a0a">
+
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link rel="preconnect" href="https://raw.githubusercontent.com">
+
+  <link rel="preload" href="/cx.css" as="style">
+  <link rel="preload" href="/jv.js" as="script">
+  <link rel="stylesheet" href="/cx.css">
+  <script src="/jv.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+</head>
+<body>
+
+  <!-- Loading Overlay -->
+  <div id="loadingOverlay">
+    <div class="loading-bar-wrapper">
+      <div class="loading-bar-container">
+        <div class="loading-bar" id="loadingBar"></div>
+      </div>
+      <div class="loading-percentage" id="loadingPercentage">0%</div>
+    </div>
+  </div>
+
+  <div class="loading-spinner" id="loadingSpinner" style="display:none;">
+    <div class="spinner"></div>
+  </div>
+
+  <!-- Header -->
+  <div class="header" id="header" style="display:none;">
+    <h1 class="header-title">FREE FIRE ITEMS LIBRARY<span class="header-sub">CRAFTLAND EDITION</span></h1>
+
+    <div class="input-container">
+      <div class="search-container">
+        <input type="search" id="search" inputmode="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search by item Name, icon or item ID">
+        <img src="/icons/search.svg" class="search-icon" alt="">
+      </div>
+      <div class="filter-container">
+        <select id="tagFilter">
+          <option value="">All Tags</option>
+        </select>
+        <select id="typeFilter">
+          <option value="">All Types</option>
+        </select>
+        <select id="rareFilter">
+          <option value="">All Rare</option>
+          <option value="WHITE">⬜ COMMON</option>
+          <option value="GREEN">🟩 UNCOMMON</option>
+          <option value="BLUE">🟦 RARE</option>
+          <option value="PURPLE">🟪 EPIC</option>
+          <option value="PURPLE_PLUS">🟣 EPIC++</option>
+          <option value="ORANGE">🟧 MYTHIC</option>
+          <option value="ORANGE_PLUS">🟠 MYTHIC++</option>
+          <option value="RED">🟥 ARTIFACT</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Dev toolbar (only in dev mode) -->
+    <div class="dev-toolbar" id="devToolbar" style="display:none;">
+      <div class="dev-field-toggles">
+        <label class="dev-field"><input type="checkbox" data-field="name" checked><span>Name</span></label>
+        <label class="dev-field"><input type="checkbox" data-field="itemId"><span>Item ID</span></label>
+        <label class="dev-field"><input type="checkbox" data-field="iconName"><span>Icon Name</span></label>
+        <label class="dev-field"><input type="checkbox" data-field="description"><span>Description</span></label>
+      </div>
+      <div class="dev-actions">
+        <button class="dev-action-btn" id="devSelectAllBtn" type="button">Select Page</button>
+        <button class="dev-action-btn" id="devClearBtn" type="button">Clear</button>
+        <button class="dev-action-btn primary" id="devCopyBtn" type="button">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+          Copy Selected (<span id="devSelCount">0</span>)
+        </button>
+        <div class="dev-download-group">
+          <button class="dev-action-btn" id="devDlJsonBtn" type="button">.json</button>
+          <button class="dev-action-btn" id="devDlTxtBtn" type="button">.txt</button>
+          <button class="dev-action-btn" id="devDlZipBtn" type="button">.zip + icons</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Grid -->
+  <div class="container" id="container" style="display:none;">
+    <div class="grid-container" id="iconGrid"></div>
+    <div class="pagination-container">
+      <div class="pagination" id="pagination"></div>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal" id="modal">
+    <div class="modal-content">
+      <div class="modal-img-wrap">
+        <div class="modal-img-shimmer shimmer" id="modalShimmer"></div>
+        <img id="modalImage" alt="Item Image">
+      </div>
+      <div class="modal-info">
+        <div class="modal-item-name" id="modalName"></div>
+        <div class="modal-divider"></div>
+        <div class="modal-row">
+          <span class="modal-label">Item ID :</span>
+          <span class="modal-value-wrap">
+            <span class="modal-value" id="modalItemId"></span>
+            <button class="copy-btn" id="copyIdBtn" title="Copy Item ID">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            </button>
+          </span>
+        </div>
+        <div class="modal-row">
+          <span class="modal-label">Icon ID :</span>
+          <span class="modal-value-wrap">
+            <span class="modal-value" id="modalIconName"></span>
+            <button class="copy-btn" id="copyIconBtn" title="Copy Icon ID">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            </button>
+          </span>
+        </div>
+        <div class="modal-row">
+          <span class="modal-label">Description :</span>
+          <span class="modal-value-wrap">
+            <span class="modal-value" id="modalDescription"></span>
+            <button class="copy-btn" id="copyDescBtn" title="Copy Description">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            </button>
+          </span>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-share-btn" id="modalShareBtn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+          Share
+        </button>
+        <button class="modal-download-btn" id="modalDownloadBtn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          Download Icon
+        </button>
+        <button class="modal-close" id="modalCloseBtn" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings FAB -->
+  <button class="fab-settings" id="fabSettings" title="Settings">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"></circle>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+    </svg>
+  </button>
+
+  <!-- Settings Sheet -->
+  <div class="settings-overlay" id="settingsOverlay">
+    <div class="settings-panel">
+      <div class="settings-handle"></div>
+      <div class="settings-header">
+        <span class="settings-title">Settings</span>
+        <button class="settings-close-btn" id="settingsCloseBtn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <div class="settings-row">
+        <div class="settings-row-left">
+          <div class="settings-row-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+          </div>
+          <div class="settings-row-text">
+            <div class="settings-row-label">Developer Mode</div>
+            <div class="settings-row-sub">Select items, copy &amp; export</div>
+          </div>
+        </div>
+        <label class="ios-toggle">
+          <input type="checkbox" id="devToggle">
+          <span class="ios-toggle-track"><span class="ios-toggle-thumb"></span></span>
+        </label>
+      </div>
+
+      <div class="settings-row settings-row-btn" id="sharePageRow">
+        <div class="settings-row-left">
+          <div class="settings-row-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+          </div>
+          <div class="settings-row-text">
+            <div class="settings-row-label">Share Page</div>
+            <div class="settings-row-sub">Copy URL with current filters</div>
+          </div>
+        </div>
+        <span class="settings-row-action" id="sharePageStatus">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </span>
+      </div>
+
+      <div class="settings-divider"></div>
+      <div class="settings-footer">© LAG FF <span id="settingsYear"></span> · Craftland Edition</div>
+    </div>
+  </div>
+
+</body>
+</html>
