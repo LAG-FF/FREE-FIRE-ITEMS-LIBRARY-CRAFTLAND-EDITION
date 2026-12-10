@@ -479,7 +479,7 @@ function fallbackCopy(text, cb) {
 // ═══════════ Fetch data ═══════════
 async function fetchIconsStreamed() {
   showSkeletonGrid(FIRST_BATCH);
-  const myWorker = new Worker('w.min.js');
+  const myWorker = new Worker('w.min.js', { type: 'classic' });
 
   try {
     const response = await fetch("data.msgpack.gz");
