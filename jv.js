@@ -37,7 +37,7 @@ const imgObserver = new IntersectionObserver((entries, obs) => {
       img.parentElement?.querySelector(".img-shimmer")?.remove();
     };
     preload.onerror = () => {
-      img.src = `/error/${rare}.png`;
+      img.src = `error/${rare}.png`;
       img.removeAttribute("data-src");
       img.parentElement?.querySelector(".img-shimmer")?.remove();
     };
@@ -281,10 +281,8 @@ function buildSelectedContent(items, format) {
 
   if (format === "txt") {
     if (fields.length === 1) {
-      // Single field: comma separated
       return items.map(it => it[fields[0]] ?? "").join(", ");
     }
-    // Multi field: pretty list
     return items.map(it => {
       return fields.map(f => `${f}: ${it[f] ?? ""}`).join(" | ");
     }).join("\n");
@@ -292,10 +290,8 @@ function buildSelectedContent(items, format) {
 
   // JSON
   if (fields.length === 1) {
-    // single field as flat array of values
     return JSON.stringify(items.map(it => it[fields[0]] ?? ""), null, 2);
   }
-  // multiple fields as array of objects
   const objs = items.map(it => {
     const o = {};
     fields.forEach(f => { o[f] = it[f] ?? ""; });
@@ -315,10 +311,8 @@ function copySelectedByFields() {
 
   let content;
   if (fields.length === 1) {
-    // user spec: name1, name2, name3 comma separated
     content = items.map(it => it[fields[0]] ?? "").join(", ");
   } else {
-    // JSON
     const objs = items.map(it => {
       const o = {};
       fields.forEach(f => { o[f] = it[f] ?? ""; });
@@ -352,18 +346,13 @@ function downloadSelected(kind) {
     zip.file("items.txt",  txtContent);
 
     const imgFolder = zip.folder("icons");
-    let fetched = 0;
-    const total = items.length;
     flashButton($("devDlZipBtn"), "Fetching…");
 
     Promise.all(items.map(it => {
       return fetch(it.imageUrl)
         .then(r => r.ok ? r.blob() : Promise.reject())
-        .then(blob => {
-          imgFolder.file(`${it.itemId}.png`, blob);
-          fetched++;
-        })
-        .catch(() => { /* skip failed image */ });
+        .then(blob => { imgFolder.file(`${it.itemId}.png`, blob); })
+        .catch(() => {});
     })).then(() => {
       zip.generateAsync({ type: "blob" }).then(blob => {
         triggerDownload(blob, `lagff-items-${Date.now()}.zip`);
@@ -476,37 +465,106 @@ function fallbackCopy(text, cb) {
   if (cb) cb();
 }
 
-// ═══════════ Fetch data ═══════════
+// ═══════════ Inline gzip decompressor ═══════════
+async function decompressGzip(buffer) {
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  writer.write(buffer);
+  writer.close();
+  const chunks = [];
+  const reader = ds.readable.getReader();
+  let totalLen = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    totalLen += value.length;
+  }
+  const out = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+  return out;
+}
+
+// ═══════════ Inline msgpack decoder ═══════════
+const msgpackDecode = (() => {
+  const td = new TextDecoder();
+  return function decode(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let p = 0;
+    const ru8  = () => u8[p++];
+    const ru16 = () => { const v = dv.getUint16(p); p += 2; return v; };
+    const ru32 = () => { const v = dv.getUint32(p); p += 4; return v; };
+    const ri8  = () => { const v = dv.getInt8(p);  p++;    return v; };
+    const ri16 = () => { const v = dv.getInt16(p); p += 2; return v; };
+    const ri32 = () => { const v = dv.getInt32(p); p += 4; return v; };
+    const rf32 = () => { const v = dv.getFloat32(p); p += 4; return v; };
+    const rf64 = () => { const v = dv.getFloat64(p); p += 8; return v; };
+    const rstr = (len) => { const s = td.decode(u8.subarray(p, p + len)); p += len; return s; };
+    const rbin = (len) => { const b = u8.slice(p, p + len); p += len; return b; };
+    const rarr = (len) => { const a = new Array(len); for (let i = 0; i < len; i++) a[i] = rv(); return a; };
+    const rmap = (len) => {
+      const o = Object.create(null);
+      for (let i = 0; i < len; i++) { const k = rv(); o[k] = rv(); }
+      return o;
+    };
+    function rv() {
+      const b = ru8();
+      if (b <= 0x7f) return b;
+      if (b >= 0xe0) return b - 256;
+      const hi4 = b & 0xf0;
+      if (hi4 === 0x80) return rmap(b & 0x0f);
+      if (hi4 === 0x90) return rarr(b & 0x0f);
+      if ((b & 0xe0) === 0xa0) return rstr(b & 0x1f);
+      switch (b) {
+        case 0xc0: return null;
+        case 0xc2: return false;
+        case 0xc3: return true;
+        case 0xc4: return rbin(ru8());
+        case 0xc5: return rbin(ru16());
+        case 0xc6: return rbin(ru32());
+        case 0xca: return rf32();
+        case 0xcb: return rf64();
+        case 0xcc: return ru8();
+        case 0xcd: return ru16();
+        case 0xce: return ru32();
+        case 0xcf: { const hi = ru32(), lo = ru32(); return hi * 0x100000000 + lo; }
+        case 0xd0: return ri8();
+        case 0xd1: return ri16();
+        case 0xd2: return ri32();
+        case 0xd3: { const hi = ri32(), lo = ru32(); return hi * 0x100000000 + lo; }
+        case 0xd9: return rstr(ru8());
+        case 0xda: return rstr(ru16());
+        case 0xdb: return rstr(ru32());
+        case 0xdc: return rarr(ru16());
+        case 0xdd: return rarr(ru32());
+        case 0xde: return rmap(ru16());
+        case 0xdf: return rmap(ru32());
+        default: throw new Error("Unknown msgpack byte: 0x" + b.toString(16));
+      }
+    }
+    return rv();
+  };
+})();
+
+// ═══════════ Fetch + decode ═══════════
 async function fetchIconsStreamed() {
   showSkeletonGrid(FIRST_BATCH);
-  const myWorker = new Worker('w.min.js', { type: 'classic' });
-
   try {
     const response = await fetch("data.msgpack.gz");
     if (!response.ok) throw new Error("Fetch failed: " + response.status);
-    const buffer = await response.arrayBuffer();
-    myWorker.postMessage(buffer, [buffer]);
 
-    myWorker.onmessage = async function(e) {
-      if (e.data.success) {
-        const data = e.data.data;
-        await processInChunks(data);
-        readQueryParams();
-        if (pendingOpenId) tryOpenPendingItem();
-        else filterIcons();
-      } else {
-        console.error("Worker Error:", e.data.error);
-        showErrorState(els.grid);
-      }
-      myWorker.terminate();
-    };
-    myWorker.onerror = function(err) {
-      console.error("Worker error:", err);
-      myWorker.terminate();
-    };
-  } catch(err) {
-    myWorker.terminate();
-    console.error("fetch error:", err);
+    const buffer = await response.arrayBuffer();
+    const decompressed = await decompressGzip(buffer);
+    const data = msgpackDecode(decompressed);
+
+    await processInChunks(data);
+    readQueryParams();
+    if (pendingOpenId) tryOpenPendingItem();
+    else filterIcons();
+  } catch (err) {
+    console.error("fetchIconsStreamed error:", err);
     showErrorState(els.grid);
     if (els.pagination) els.pagination.style.display = "none";
   }
@@ -529,7 +587,7 @@ function processInChunks(data) {
           type:        (item.type       || "").toLowerCase(),
           rare,
           description: item.description || "No Description",
-          imageUrl:    id ? `${CDN_URL}${id}.png` : `/error/${rare}.png`,
+          imageUrl:    id ? `${CDN_URL}${id}.png` : `error/${rare}.png`,
           _search: [
             item.name||"", id, item.icon||"",
             item.description||"", item.tag||"", item.type||"", rare
@@ -769,7 +827,6 @@ function openModal(item) {
   $("modalIconName").textContent    = item.iconName    || "No Icon Name";
   $("modalDescription").textContent = item.description || "No Description";
 
-  // stash current item for download
   els.modal.dataset.currentItemId = item.itemId;
   els.modal.dataset.currentImage  = item.imageUrl;
 
@@ -782,11 +839,11 @@ function openModal(item) {
     if (modalShimmer) modalShimmer.style.display = "none";
   };
   preload.onerror = () => {
-    modalImg.src = `/error/${item.rare || "COMMON"}.png`;
+    modalImg.src = `error/${item.rare || "COMMON"}.png`;
     modalImg.classList.remove("loading");
     if (modalShimmer) modalShimmer.style.display = "none";
   };
-  preload.src = item.imageUrl || `/error/${item.rare || "COMMON"}.png`;
+  preload.src = item.imageUrl || `error/${item.rare || "COMMON"}.png`;
 }
 
 function closeModal() {
@@ -794,10 +851,10 @@ function closeModal() {
 }
 
 async function downloadModalIcon() {
-  const itemId = els.modal?.dataset.currentItemId;
+  const itemId   = els.modal?.dataset.currentItemId;
   const imageUrl = els.modal?.dataset.currentImage;
   if (!itemId || !imageUrl) return;
-  const btn = $("modalDownloadBtn");
+  const btn  = $("modalDownloadBtn");
   const orig = btn.innerHTML;
   btn.innerHTML = "…";
   try {
