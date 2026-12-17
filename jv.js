@@ -14,7 +14,7 @@ let currentPage    = 1;
 let debounceTimer  = null;
 let isLoading      = true;
 let isDevMode      = false;
-let selectedItems  = new Map(); // itemId -> item object
+let selectedItems  = new Map();
 let currentPageIds = [];
 let pendingOpenId  = null;
 let devFields      = { name: true, itemId: false, iconName: false, description: false };
@@ -63,7 +63,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const yr = $("settingsYear");
   if (yr) yr.textContent = new Date().getFullYear();
 
-  // Restore dev field toggles
   try {
     const saved = JSON.parse(localStorage.getItem(DEV_FIELDS_KEY) || "null");
     if (saved) devFields = { ...devFields, ...saved };
@@ -134,7 +133,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   els.devToggle?.addEventListener("change", e => onDevToggle(e.target.checked));
 
-  // Dev field toggles
   document.querySelectorAll(".dev-field input").forEach(cb => {
     cb.addEventListener("change", () => {
       devFields[cb.dataset.field] = cb.checked;
@@ -142,7 +140,6 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Dev action buttons
   $("devSelectAllBtn")?.addEventListener("click", selectAllOnPage);
   $("devClearBtn")?.addEventListener("click", clearSelection);
   $("devCopyBtn")?.addEventListener("click", copySelectedByFields);
@@ -152,35 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   initFAB();
   startLoadingAnimation();
-  async function fetchIconsStreamed() {
-  showSkeletonGrid(FIRST_BATCH);
-  try {
-    const response = await fetch("data.msgpack.gz");
-    if (!response.ok) throw new Error("Fetch failed: " + response.status);
-
-    const buffer = await response.arrayBuffer();
-    const u8 = new Uint8Array(buffer);
-
-    // Sniff gzip magic bytes: 0x1f 0x8b
-    let raw;
-    if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
-      raw = await decompressGzip(buffer);
-    } else {
-      // Already decompressed by server/proxy — use as-is
-      raw = u8;
-    }
-
-    const data = msgpackDecode(raw);
-    await processInChunks(data);
-    readQueryParams();
-    if (pendingOpenId) tryOpenPendingItem();
-    else filterIcons();
-  } catch (err) {
-    console.error("fetchIconsStreamed error:", err);
-    showErrorState(els.grid);
-    if (els.pagination) els.pagination.style.display = "none";
-  }
-};
+  fetchIconsStreamed();
 });
 
 // ═══════════ FAB ═══════════
@@ -316,7 +285,6 @@ function buildSelectedContent(items, format) {
     }).join("\n");
   }
 
-  // JSON
   if (fields.length === 1) {
     return JSON.stringify(items.map(it => it[fields[0]] ?? ""), null, 2);
   }
@@ -576,7 +544,7 @@ const msgpackDecode = (() => {
   };
 })();
 
-// ═══════════ Fetch + decode ═══════════
+// ═══════════ Fetch + decode (gzip-sniff) ═══════════
 async function fetchIconsStreamed() {
   showSkeletonGrid(FIRST_BATCH);
   try {
@@ -584,9 +552,18 @@ async function fetchIconsStreamed() {
     if (!response.ok) throw new Error("Fetch failed: " + response.status);
 
     const buffer = await response.arrayBuffer();
-    const decompressed = await decompressGzip(buffer);
-    const data = msgpackDecode(decompressed);
+    const u8 = new Uint8Array(buffer);
 
+    // Sniff gzip magic bytes (0x1f 0x8b).
+    // If the server already un-gzipped, u8 is raw msgpack → use as-is.
+    let raw;
+    if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
+      raw = await decompressGzip(buffer);
+    } else {
+      raw = u8;
+    }
+
+    const data = msgpackDecode(raw);
     await processInChunks(data);
     readQueryParams();
     if (pendingOpenId) tryOpenPendingItem();
