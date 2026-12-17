@@ -152,7 +152,35 @@ document.addEventListener("DOMContentLoaded", () => {
 
   initFAB();
   startLoadingAnimation();
-  fetchIconsStreamed();
+  async function fetchIconsStreamed() {
+  showSkeletonGrid(FIRST_BATCH);
+  try {
+    const response = await fetch("data.msgpack.gz");
+    if (!response.ok) throw new Error("Fetch failed: " + response.status);
+
+    const buffer = await response.arrayBuffer();
+    const u8 = new Uint8Array(buffer);
+
+    // Sniff gzip magic bytes: 0x1f 0x8b
+    let raw;
+    if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
+      raw = await decompressGzip(buffer);
+    } else {
+      // Already decompressed by server/proxy — use as-is
+      raw = u8;
+    }
+
+    const data = msgpackDecode(raw);
+    await processInChunks(data);
+    readQueryParams();
+    if (pendingOpenId) tryOpenPendingItem();
+    else filterIcons();
+  } catch (err) {
+    console.error("fetchIconsStreamed error:", err);
+    showErrorState(els.grid);
+    if (els.pagination) els.pagination.style.display = "none";
+  }
+};
 });
 
 // ═══════════ FAB ═══════════
